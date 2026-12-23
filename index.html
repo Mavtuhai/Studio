@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><title>Studio Kode Video</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#eef0f6;--card:#fff;--fg:#1b1d33;--mut:#5b5f7a;--line:#cfd2e2;--ac:#e8a317;--chk:#d8dae6;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#14162a;--card:#1e2139;--fg:#eceefa;--mut:#a3a7c4;--line:#363a5c;--ac:#ffbe3d;--chk:#2c2f4b;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:600px;margin:auto;padding:16px}
+h1{margin:0 0 12px;font-size:24px;border-bottom:4px dashed var(--ac);padding-bottom:8px}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+summary{font-weight:700;cursor:pointer}
+label{display:block;font-size:13px;color:var(--mut);margin-top:8px}
+input,select,textarea,button{font:inherit;width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+textarea{min-height:130px;font:12px/1.4 monospace;margin-top:8px}
+button{background:var(--ac);color:#1b1d33;border:0;font-weight:700;margin-top:8px}
+button:disabled{opacity:.45}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+canvas{display:block;max-width:100%;max-height:55vh;margin:10px auto 0;background:repeating-conic-gradient(var(--chk) 0 25%,transparent 0 50%) 0 0/20px 20px}
+#msg{position:sticky;bottom:env(safe-area-inset-bottom);background:var(--fg);color:var(--bg);padding:8px 12px;border-radius:8px}
+#msg:empty{display:none}
+li{margin-top:12px;overflow-wrap:anywhere}pre{white-space:pre-wrap;font-size:12px}
+</style></head><body><main>
+<h1>Studio Kode Video</h1>
+<details open><summary>Prompt</summary>
+<label>Tema<input id="tema"></label>
+<div class="row"><label>Gaya<select id="gaya"><option>minimalis modern</option><option>neon</option><option>pastel ceria</option><option>elegan islami</option><option>retro</option><option>korporat</option></select></label>
+<label>Animasi<select id="anim"><option>teks bergerak</option><option>bentuk geometris</option><option>partikel</option><option>infografik</option><option>lower third</option></select></label></div>
+<div class="row"><label>Rasio<select id="rasio"><option value="1080x1920">9:16</option><option value="1920x1080">16:9</option><option value="1080x1080">1:1</option></select></label>
+<label>Resolusi<select id="res"><option value="1">1080p</option><option value="2">4K</option></select></label></div>
+<div class="row"><label>Durasi (detik)<input id="dur" type="number" value="8" min="1" max="60"></label>
+<label>FPS<select id="fps"><option>30</option><option>24</option><option>60</option></select></label></div>
+<label>Format<select id="fmt"><option value="mp4">MP4</option><option value="mov">MOV transparan (PNG)</option></select></label>
+<button id="salin">Salin prompt</button><textarea id="prompt" readonly aria-label="Prompt"></textarea></details>
+<details open><summary>Kode dan pratinjau</summary>
+<textarea id="kode" aria-label="Kode animasi"></textarea>
+<label>Audio (opsional)<input id="audio" type="file" accept="audio/*"></label>
+<button id="lihat">Lihat pratinjau</button><canvas id="cv"></canvas>
+<button id="tambah">Tambah ke antrean</button></details>
+<details open><summary>Antrean</summary><ol id="list"></ol><button id="render">Render antrean</button></details>
+<details><summary>Metadata otomatis</summary>
+<label>Penyedia<select id="ai"><option value="gemini">Gemini</option><option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option><option value="groq">Groq</option></select></label>
+<label>Nama model<input id="model" value="gemini-flash-latest"></label>
+<label>API key (disimpan di HP ini)<input id="key" type="password" autocomplete="off"></label></details>
+<p id="msg" role="status"></p></main>
+<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.5/build/mp4-muxer.js"></script>
+<script>
+const $=id=>document.getElementById(id),cv=$('cv'),SR=48000;
+const say=t=>$('msg').textContent=t,wait=ms=>new Promise(r=>setTimeout(r,ms));
+let jobs=[],raf=0,busy=false;
+addEventListener('error',e=>say('Kode bermasalah: '+e.message));
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+function opt(){const k=+$('res').value,[w,h]=$('rasio').value.split('x').map(v=>v*k);
+return{w,h,fps:+$('fps').value,dur:Math.min(60,Math.max(1,+$('dur').value||8)),fmt:$('fmt').value,tema:$('tema').value||'bebas'}}
+function prompt_(){const o=opt();$('prompt').value=`Buat animasi ${$('anim').value} bergaya ${$('gaya').value} bertema "${o.tema}".
+Balas HANYA kode JavaScript, tanpa HTML dan penjelasan.
+Wajib ada: function renderFrame(ctx, t, w, h)
+- ctx: Canvas 2D; t: detik (0 sampai ${o.dur}); w=${o.w}, h=${o.h}.
+- Semua ukuran relatif terhadap w dan h.
+- ${o.fmt==='mov'?'Latar harus TRANSPARAN: jangan mengisi seluruh canvas.':'Gambar latar penuh setiap frame.'}
+- Hasil hanya bergantung pada t: tanpa Math.random, Date, timer, atau requestAnimationFrame.
+- Tanpa gambar, font, atau library luar.`}
+['tema','gaya','anim','rasio','res','dur','fps','fmt'].forEach(i=>$(i).addEventListener('input',prompt_));prompt_();
+$('salin').onclick=async()=>{try{await navigator.clipboard.writeText($('prompt').value);say('Prompt tersalin.')}catch(e){$('prompt').select();say('Salin teks prompt secara manual.')}};
+for(const i of['key','model','ai','kode']){const v=store.get(i);if(v)$(i).value=v;$(i).addEventListener('change',()=>store.set(i,$(i).value))}
+$('ai').addEventListener('change',()=>{$('model').value={gemini:'gemini-flash-latest',openrouter:'openrouter/auto'}[$('ai').value]||'';store.set('model',$('model').value)});
+function compile(code){window.__rf=null;const s=document.createElement('script');
+s.textContent='window.__rf=(function(){\n'+code.replace(/^\s*```\w*\s*|```\s*$/g,'')+'\n;return renderFrame})()';
+document.body.appendChild(s);s.remove();if(typeof window.__rf!=='function')throw Error('Fungsi renderFrame tidak ditemukan atau kode salah.');return window.__rf}
+function draw(c,fn,t,o){const x=c.getContext('2d');x.clearRect(0,0,o.w,o.h);if(o.fmt==='mp4'){x.fillStyle='#000';x.fillRect(0,0,o.w,o.h)}x.save();try{fn(x,t,o.w,o.h)}finally{x.restore()}}
+$('lihat').onclick=()=>{if(busy)return;cancelAnimationFrame(raf);try{const fn=compile($('kode').value),o=opt();cv.width=o.w;cv.height=o.h;say('');const t0=performance.now();
+(function loop(n){if(busy)return;try{draw(cv,fn,(Math.max(0,n-t0)/1000)%o.dur,o)}catch(e){return say('Kode bermasalah: '+e.message)}raf=requestAnimationFrame(loop)})(t0)}catch(e){say(e.message)}};
+$('tambah').onclick=()=>{try{compile($('kode').value);jobs.push({...opt(),code:$('kode').value,file:$('audio').files[0],status:'menunggu'});list();say('Masuk antrean.')}catch(e){say(e.message)}};
+function save(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+function list(){$('list').textContent='';jobs.forEach((j,n)=>{const li=document.createElement('li');li.textContent=`${j.tema} (${j.w}×${j.h}, ${j.fps} fps, ${j.dur} dtk, ${j.fmt.toUpperCase()}): ${j.status}`;
+const btn=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;li.append(b)};
+if(j.blob)btn('Simpan video',()=>save(j.blob,`video-${n+1}.${j.fmt}`));
+if(j.meta){const p=document.createElement('pre');p.textContent=j.meta;li.append(p);btn('Simpan metadata',()=>save(new Blob([j.meta],{type:'application/json'}),`video-${n+1}.json`))}
+if(!busy)btn('Hapus',()=>{jobs.splice(n,1);list()});$('list').append(li)})}
+async function audioOf(j){if(!j.file)return null;const ac=new AudioContext();const src=await ac.decodeAudioData(await j.file.arrayBuffer());ac.close();
+const off=new OfflineAudioContext(2,Math.round(j.dur*SR),SR),s=off.createBufferSource();s.buffer=src;s.connect(off.destination);s.start();return off.startRendering()}
+async function mp4(j,fn,c,au,total){
+if(!window.VideoEncoder||!window.Mp4Muxer)throw Error('Gunakan Chrome Android terbaru dan pastikan internet aktif.');
+let cfg;for(const codec of['avc1.640028','avc1.4d0028','avc1.42e028','avc1.64002a','avc1.640033','avc1.640034']){const t={codec,width:j.w,height:j.h,framerate:j.fps,bitrate:Math.round(j.w*j.h*j.fps*.13)};if((await VideoEncoder.isConfigSupported(t)).supported){cfg=t;break}}
+if(!cfg)throw Error('HP ini tidak mendukung resolusi/FPS tersebut.');
+let ac,acfg;if(au){for(const[name,codec]of[['aac','mp4a.40.2'],['opus','opus']]){const t={codec,sampleRate:SR,numberOfChannels:2,bitrate:128000};if(window.AudioEncoder&&(await AudioEncoder.isConfigSupported(t)).supported){ac=name;acfg=t;break}}if(!ac)throw Error('HP ini tidak bisa mengodekan audio.')}
+const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),fastStart:'in-memory',video:{codec:'avc',width:j.w,height:j.h},...(ac&&{audio:{codec:ac,sampleRate:SR,numberOfChannels:2}})});
+let err;const fail=e=>err=e;const ve=new VideoEncoder({output:(a,m)=>mux.addVideoChunk(a,m),error:fail});ve.configure(cfg);
+for(let i=0;i<total;i++){if(err)throw err;draw(c,fn,i/j.fps,j);const f=new VideoFrame(c,{timestamp:Math.round(i*1e6/j.fps),duration:Math.round(1e6/j.fps)});ve.encode(f,{keyFrame:i%(j.fps*2)===0});f.close();
+while(ve.encodeQueueSize>4&&!err)await wait(10);if(i%10===0){say(`Merender ${Math.round(i/total*100)}%`);await wait(0)}}
+await ve.flush();ve.close();
+if(ac){const ae=new AudioEncoder({output:(a,m)=>mux.addAudioChunk(a,m),error:fail});ae.configure(acfg);
+for(let p=0;p<au.length;p+=4800){const n=Math.min(4800,au.length-p),d=new Float32Array(n*2);d.set(au.getChannelData(0).subarray(p,p+n));d.set(au.getChannelData(1).subarray(p,p+n),n);
+const a=new AudioData({format:'f32-planar',sampleRate:SR,numberOfFrames:n,numberOfChannels:2,timestamp:Math.round(p*1e6/SR),data:d});ae.encode(a);a.close()}await ae.flush();ae.close()}
+if(err)throw err;mux.finalize();return new Blob([mux.target.buffer],{type:'video/mp4'})}
+// Penulis MOV: frame PNG (dengan alpha) + audio PCM 16-bit
+function cat(a){const o=new Uint8Array(a.reduce((s,x)=>s+x.length,0));let p=0;for(const x of a){o.set(x,p);p+=x.length}return o}
+const str=s=>Uint8Array.from(s,c=>c.charCodeAt(0));
+const n32=(...v)=>{const d=new DataView(new ArrayBuffer(v.length*4));v.forEach((x,i)=>d.setUint32(i*4,x));return new Uint8Array(d.buffer)};
+const n16=(...v)=>cat(v.map(x=>new Uint8Array([x>>8&255,x&255])));
+const box=(t,...p)=>{const b=cat(p);return cat([n32(b.length+8),str(t),b])};
+const MX=n32(65536,0,0,0,65536,0,0,0,0x40000000);
+function trak(id,v,dur,scale,len,entry,stts,stsc,stsz,offs,w,h){
+return box('trak',box('tkhd',n32(7,0,0,id,0,dur,0,0),n16(0,0,v?0:256,0),MX,n32(w*65536,h*65536)),
+box('mdia',box('mdhd',n32(0,0,0,scale,len,0)),box('hdlr',n32(0),str('mhlr'+(v?'vide':'soun')),n32(0,0,0),new Uint8Array(1)),
+box('minf',v?box('vmhd',n32(1,0,0)):box('smhd',n32(0,0)),box('dinf',box('dref',n32(0,1),box('url ',n32(1)))),
+box('stbl',box('stsd',n32(0,1),entry),box('stts',n32(0,1,...stts)),box('stsc',n32(0,1,...stsc)),box('stsz',n32(0,...stsz)),box('stco',n32(0,offs.length,...offs))))))}
+async function mov(j,fn,c,au,total){
+const parts=[],sizes=[],offs=[];let pos=28;
+for(let i=0;i<total;i++){draw(c,fn,i/j.fps,j);const b=await new Promise(r=>c.toBlob(r,'image/png'));if(!b)throw Error('Memori HP tidak cukup.');parts.push(b);sizes.push(b.size);offs.push(pos);pos+=b.size;
+if(pos>2e9)throw Error('File melebihi 2 GB. Kurangi durasi atau resolusi.');if(i%5===0)say(`Merender ${Math.round(i/total*100)}%`)}
+const md=total*600/j.fps;
+const ve=box('png ',n32(0),n16(0,1,0,0),n32(0,0,0),n16(j.w,j.h),n32(0x480000,0x480000,0),n16(1),new Uint8Array(32),n16(32,65535));
+const tr=[trak(1,true,md,j.fps,total,ve,[total,1],[1,1,1],[0,total,...sizes],offs,j.w,j.h)];
+if(au){const pcm=new Int16Array(au.length*2);for(let ch=0;ch<2;ch++){const d=au.getChannelData(ch);for(let i=0;i<d.length;i++)pcm[i*2+ch]=Math.max(-1,Math.min(1,d[i]))*32767}
+const e=box('sowt',n32(0),n16(0,1,0,0),n32(0),n16(2,16,0,0),n32(SR*65536));
+tr.push(trak(2,false,md,SR,au.length,e,[au.length,1],[1,au.length,1],[4,au.length],[pos],0,0));parts.push(pcm);pos+=pcm.byteLength}
+const moov=box('moov',box('mvhd',n32(0,0,0,600,md,65536),n16(256,0,0,0,0,0),MX,n32(0,0,0,0,0,0,3)),...tr);
+return new Blob([box('ftyp',str('qt  '),n32(512),str('qt  ')),n32(pos-20),str('mdat'),...parts,moov],{type:'video/quicktime'})}
+async function meta(j){const key=$('key').value.trim(),model=$('model').value.trim(),ai=$('ai').value;if(!key||!model)return;
+const q=`Buat metadata video stok dalam bahasa Inggris. Balas hanya JSON: {"title":"","description":"","keywords":[],"category":""}. Berikan 30 keywords. Tema: ${j.tema}. Kode animasi:\n${j.code.slice(0,6000)}`;
+const g=ai==='gemini';
+const url=g?`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`:{openai:'https://api.openai.com/v1',openrouter:'https://openrouter.ai/api/v1',groq:'https://api.groq.com/openai/v1'}[ai]+'/chat/completions';
+const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...(g?{'x-goog-api-key':key}:{Authorization:'Bearer '+key})},body:JSON.stringify(g?{contents:[{parts:[{text:q}]}]}:{model,messages:[{role:'user',content:q}]})});
+const d=await r.json();if(!r.ok)throw Error(d.error?.message||r.status);
+j.meta=(g?d.candidates[0].content.parts.map(p=>p.text||'').join(''):d.choices[0].message.content).replace(/```json|```/g,'').trim()}
+$('render').onclick=async()=>{if(busy)return;busy=true;cancelAnimationFrame(raf);$('render').disabled=true;let lock,gagal=0;
+try{lock=await navigator.wakeLock?.request('screen')}catch(e){}
+for(const j of jobs){if(j.blob||!jobs.includes(j))continue;j.status='dirender';list();
+try{const fn=compile(j.code),c=cv;c.width=j.w;c.height=j.h;const total=Math.round(j.dur*j.fps);
+j.blob=await(j.fmt==='mov'?mov:mp4)(j,fn,c,await audioOf(j),total);j.status=`selesai, ${(j.blob.size/1e6).toFixed(1)} MB`;
+try{say('Membuat metadata…');await meta(j)}catch(e){j.status+='; metadata gagal: '+e.message}}
+catch(e){gagal++;j.status='gagal: '+e.message}list()}
+lock?.release();busy=false;$('render').disabled=false;list();say(gagal?`${gagal} video gagal, lihat antrean.`:'Antrean selesai.')};
+</script></body></html>
