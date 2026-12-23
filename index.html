@@ -20,7 +20,23 @@ canvas{display:block;max-width:100%;max-height:55vh;margin:10px auto 0;backgroun
 #msg{position:sticky;bottom:env(safe-area-inset-bottom);background:var(--fg);color:var(--bg);padding:8px 12px;border-radius:8px}
 #msg:empty{display:none}
 li{margin-top:12px;overflow-wrap:anywhere}pre{white-space:pre-wrap;font-size:12px}
-</style></head><body><main>
+</style><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#6750a4"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--seed:#6750a4;--bg:color-mix(in oklab,var(--seed) 6%,#fff);--card:color-mix(in oklab,var(--seed) 11%,#fff);--fg:#1d1b20;--mut:#49454f;--line:color-mix(in oklab,var(--seed) 35%,#999);--ac:color-mix(in oklab,var(--seed) 85%,#000);--onac:#fff;--tone:color-mix(in oklab,var(--seed) 24%,#fff);--chk:#ddd8e4}
+@media(prefers-color-scheme:dark){:root{--bg:color-mix(in oklab,var(--seed) 8%,#111014);--card:color-mix(in oklab,var(--seed) 16%,#17151b);--fg:#e8e0ea;--mut:#cac4d0;--line:color-mix(in oklab,var(--seed) 35%,#666);--ac:color-mix(in oklab,var(--seed) 40%,#fff);--onac:#1d1433;--tone:color-mix(in oklab,var(--seed) 40%,#1d1b22);--chk:#2b2831}}
+body{font-family:Roboto,system-ui,sans-serif}
+h1{border:0;font-size:32px;font-weight:500;margin:20px 4px}
+details{border:0;border-radius:28px;padding:18px;margin-bottom:14px}
+summary{font-size:18px;font-weight:500;min-height:32px}
+input,select,textarea{border-radius:14px;background:var(--bg);min-height:52px}
+:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+button{border-radius:999px;background:var(--ac);color:var(--onac);min-height:52px;font-weight:500;touch-action:manipulation}
+#salin,#lihat,li button,#pasang{background:var(--tone);color:var(--fg)}
+canvas{border-radius:20px}
+#msg{border-radius:14px;z-index:5}
+#bar{position:fixed;top:env(safe-area-inset-top,0px);left:0;right:0;height:4px;background:var(--ac);transform-origin:left;transform:scaleX(0);z-index:9}
+input[type=color]{padding:6px}
+</style></head><body><div id="bar"></div><main>
 <h1>Studio Kode Video</h1>
 <details open><summary>Prompt</summary>
 <label>Tema<input id="tema"></label>
@@ -31,9 +47,9 @@ li{margin-top:12px;overflow-wrap:anywhere}pre{white-space:pre-wrap;font-size:12p
 <div class="row"><label>Durasi (detik)<input id="dur" type="number" value="8" min="1" max="60"></label>
 <label>FPS<select id="fps"><option>30</option><option>24</option><option>60</option></select></label></div>
 <label>Format<select id="fmt"><option value="mp4">MP4</option><option value="mov">MOV transparan (PNG)</option></select></label>
-<button id="salin">Salin prompt</button><textarea id="prompt" readonly aria-label="Prompt"></textarea></details>
+<button id="salin">Salin prompt</button><textarea data-lenis-prevent id="prompt" readonly aria-label="Prompt"></textarea></details>
 <details open><summary>Kode dan pratinjau</summary>
-<textarea id="kode" aria-label="Kode animasi"></textarea>
+<textarea data-lenis-prevent id="kode" aria-label="Kode animasi"></textarea>
 <label>Audio (opsional)<input id="audio" type="file" accept="audio/*"></label>
 <button id="lihat">Lihat pratinjau</button><canvas id="cv"></canvas>
 <button id="tambah">Tambah ke antrean</button></details>
@@ -42,6 +58,7 @@ li{margin-top:12px;overflow-wrap:anywhere}pre{white-space:pre-wrap;font-size:12p
 <label>Penyedia<select id="ai"><option value="gemini">Gemini</option><option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option><option value="groq">Groq</option></select></label>
 <label>Nama model<input id="model" value="gemini-flash-latest"></label>
 <label>API key (disimpan di HP ini)<input id="key" type="password" autocomplete="off"></label></details>
+<label>Warna tema<input id="seed" type="color" value="#6750a4"></label><button id="pasang" hidden>Pasang aplikasi</button>
 <p id="msg" role="status"></p></main>
 <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.5/build/mp4-muxer.js"></script>
 <script>
@@ -132,4 +149,28 @@ j.blob=await(j.fmt==='mov'?mov:mp4)(j,fn,c,await audioOf(j),total);j.status=`sel
 try{say('Membuat metadata…');await meta(j)}catch(e){j.status+='; metadata gagal: '+e.message}}
 catch(e){gagal++;j.status='gagal: '+e.message}list()}
 lock?.release();busy=false;$('render').disabled=false;list();say(gagal?`${gagal} video gagal, lihat antrean.`:'Antrean selesai.')};
-</script></body></html>
+</script><script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/motion@11.11.13/dist/motion.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lenis@1.1.18/dist/lenis.min.js"></script>
+<script>
+(()=>{const q=id=>document.getElementById(id);
+const warna=v=>{document.documentElement.style.setProperty('--seed',v);document.querySelector('meta[name=theme-color]').content=v};
+try{const v=localStorage.getItem('seed');if(v){q('seed').value=v;warna(v)}}catch(e){}
+q('seed').oninput=e=>{warna(e.target.value);try{localStorage.setItem('seed',e.target.value)}catch(x){}};
+let prompt;addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt=e;q('pasang').hidden=false});
+q('pasang').onclick=async()=>{await prompt?.prompt();q('pasang').hidden=true};
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+if(window.gsap&&window.ScrollTrigger){gsap.registerPlugin(ScrollTrigger);
+if(window.Lenis){const l=new Lenis({syncTouch:true});l.on('scroll',ScrollTrigger.update);gsap.ticker.add(t=>l.raf(t*1000));gsap.ticker.lagSmoothing(0);
+new ResizeObserver(()=>{l.resize();ScrollTrigger.refresh()}).observe(document.querySelector('main'))}
+gsap.to('#bar',{scaleX:1,ease:'none',scrollTrigger:{start:0,end:'max',scrub:true}});
+gsap.from('h1',{y:24,opacity:0,duration:.6});
+gsap.utils.toArray('details').forEach(el=>gsap.from(el,{y:40,opacity:0,duration:.5,scrollTrigger:{trigger:el,start:'top 95%',once:true}}))}
+if(window.Motion){const {animate}=Motion;
+document.addEventListener('pointerdown',e=>{const b=e.target.closest('button');if(b&&!b.disabled)animate(b,{scale:[1,.95,1]},{duration:.25})});
+let n=0;new MutationObserver(()=>{const li=q('list').children;if(li.length>n)animate(li[li.length-1],{opacity:[0,1],x:[30,0]},{duration:.3});n=li.length}).observe(q('list'),{childList:true})}
+})();
+</script>
+</body></html>
